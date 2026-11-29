@@ -34,6 +34,7 @@
     <string name="free_quit_title">结束自由练习？</string>
     <string name="free_quit_message">确定结束这次计时吗？已练习的时间会保留在活跃度中。</string>
     <string name="free_quit_confirm">结束</string>
+    <string name="free_quit_cancel">取消</string>
     <string name="btn_start">开始</string>
     <string name="metro_bpm">速度 (BPM)</string>
 
@@ -214,7 +215,6 @@
     <string name="strength_summary_early">【提前结束】</string>
     <string name="strength_summary_round">第 %1$d 次 · 目标 %2$d BPM · %3$s</string>
     <string name="strength_summary_short"> · 实练 %1$s（提前结束）</string>
-    <string name="strength_done_btn">完成</string>
 
     <!-- 麦克风权限 / 初始化（调音器） -->
     <string name="mic_init_failed">麦克风初始化失败。可能有其它应用正在占用麦克风，稍后重试。</string>

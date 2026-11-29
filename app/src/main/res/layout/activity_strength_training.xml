@@ -57,6 +57,18 @@
             android:paddingTop="16dp"
             android:paddingBottom="24dp">
 
+            <TextView
+                android:id="@+id/trainingResult"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:accessibilityLiveRegion="polite"
+                android:background="@color/surface"
+                android:padding="14dp"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
             <!-- 当前加载的配置：显著横幅，让人一眼看出现在在编/练哪一套 -->
             <TextView
                 android:id="@+id/currentConfigBanner"

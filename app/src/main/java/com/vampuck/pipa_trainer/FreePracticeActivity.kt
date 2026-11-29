@@ -22,7 +22,6 @@ class FreePracticeActivity : AppCompatActivity() {
     private var mode = FreePracticeMode.STOPWATCH
     private var durationMin = DEFAULT_MINUTES
     private var timer = FreePracticeTimer(mode, durationMin * 60_000L)
-    private var startedThisVisit = false
     private var nextCheckpointMs = 0L
     private val recorder by lazy {
         val store = PracticeStore(applicationContext)
@@ -61,10 +60,10 @@ class FreePracticeActivity : AppCompatActivity() {
         b.btnPause.setOnClickListener {
             if (timer.isPaused) resume() else pause(manual = true)
         }
-        b.btnReset.setOnClickListener { confirmFinish(leave = false) }
+        b.btnReset.setOnClickListener { endPractice() }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (timer.isStarted && !timer.isCompleted) confirmFinish(leave = true) else finish()
+                if (session != null) confirmExit() else finish()
             }
         })
         render()
@@ -81,9 +80,14 @@ class FreePracticeActivity : AppCompatActivity() {
         PracticeSyncer.requestSync(applicationContext)
         session = null
         timer = FreePracticeTimer(mode, durationMin * 60_000L)
-        startedThisVisit = false
         handler.removeCallbacks(ticker)
         render()
+    }
+
+    private fun endPractice() {
+        if (session == null) return
+        rebuildTimer()
+        b.timeHint.setText(R.string.free_finished_saved)
     }
 
     private fun start() {
@@ -95,7 +99,6 @@ class FreePracticeActivity : AppCompatActivity() {
         val now = SystemClock.elapsedRealtime()
         rebuildTimer()
         session = FreePracticeSession(timer, recorder).also { it.start(now) }
-        startedThisVisit = true
         nextCheckpointMs = now + 5_000L
         handler.post(ticker)
         render()
@@ -105,11 +108,11 @@ class FreePracticeActivity : AppCompatActivity() {
         if (!timer.isStarted || timer.isPaused || timer.isCompleted) return
         val now = SystemClock.elapsedRealtime()
         session?.pause(now)
-        PracticeSyncer.requestSync(applicationContext)
         if (timer.isCompleted) {
             complete()
             return
         }
+        PracticeSyncer.requestSync(applicationContext)
         handler.removeCallbacks(ticker)
         render()
         if (!manual) b.timeHint.setText(R.string.free_background)
@@ -125,9 +128,9 @@ class FreePracticeActivity : AppCompatActivity() {
     }
 
     private fun complete() {
+        session = null
         PracticeSyncer.requestSync(applicationContext)
         handler.removeCallbacks(ticker)
-        startedThisVisit = false
         render()
         b.timeHint.setText(R.string.free_completed)
     }
@@ -160,7 +163,7 @@ class FreePracticeActivity : AppCompatActivity() {
         b.btnStart.setText(if (timer.isPaused) R.string.free_resume else R.string.free_start)
         b.btnPause.isEnabled = active
         b.btnPause.setText(if (timer.isPaused) R.string.free_resume else R.string.free_pause)
-        b.btnReset.isEnabled = startedThisVisit
+        b.btnReset.isEnabled = active
         b.timeCaption.setText(
             if (mode == FreePracticeMode.COUNTDOWN) R.string.free_countdown_remaining
             else R.string.free_elapsed
@@ -180,25 +183,26 @@ class FreePracticeActivity : AppCompatActivity() {
         b.timeValue.text = timer.displayAt(SystemClock.elapsedRealtime())
     }
 
-    private fun confirmFinish(leave: Boolean) {
-        if (!startedThisVisit) {
-            if (leave) finish()
-            return
-        }
+    private fun confirmExit() {
+        val activeSession = session ?: return
+        val wasRunning = !timer.isPaused
         pause(manual = true)
+        if (session !== activeSession) return
+
+        fun cancelExit() {
+            if (wasRunning && session === activeSession) resume()
+        }
+
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.free_quit_title)
             .setMessage(R.string.free_quit_message)
             .setPositiveButton(R.string.free_quit_confirm) { _, _ ->
-                if (leave) {
-                    finish()
-                } else {
-                    rebuildTimer()
-                    b.timeHint.setText(R.string.free_finished_saved)
-                }
+                if (session === activeSession) finish()
             }
-            .setNegativeButton(R.string.free_resume) { _, _ -> resume() }
-            .setOnCancelListener { resume() }
+            .setNegativeButton(if (wasRunning) R.string.free_resume else R.string.free_quit_cancel) { _, _ ->
+                cancelExit()
+            }
+            .setOnCancelListener { cancelExit() }
             .show()
     }
 
