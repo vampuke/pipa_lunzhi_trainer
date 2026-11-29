@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.updatePadding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -86,6 +87,7 @@ class StrengthTrainingActivity : AppCompatActivity() {
     // ---- 运行状态 ----
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
+    private var endConfirmation: AlertDialog? = null
     private val paused: Boolean get() = practice.isPaused
     private val elapsedMs: Long get() = practice.elapsedMs
     private var currentPhase: TrainingPlan.Phase? = null
@@ -149,7 +151,7 @@ class StrengthTrainingActivity : AppCompatActivity() {
             render()
         }
         b.btnRunDrop.setOnClickListener { dropLastPending() }
-        b.btnEndTraining.setOnClickListener { confirmEndTraining() }
+        b.btnEndTraining.setOnClickListener { finishTraining(early = true) }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -750,7 +752,7 @@ class StrengthTrainingActivity : AppCompatActivity() {
     private fun beginTraining() {
         // 计划为空时不该进训练流程（原来的 onStartTraining 就有这道守卫，改用
         // beginTraining 直接绑按钮时别丢）：去掉麦克风权限分支后仍要保留。
-        if (plan.rounds.isEmpty()) return
+        if (running || plan.rounds.isEmpty()) return
         results.clear()
         running = true
         pausedByBackground = false
@@ -763,6 +765,7 @@ class StrengthTrainingActivity : AppCompatActivity() {
         guideMode = -1
 
         b.setupGroup.visibility = View.GONE
+        b.trainingResult.visibility = View.GONE
         b.runGroup.visibility = View.VISIBLE
         b.btnStartTraining.visibility = View.GONE
         b.btnPause.setText(R.string.strength_pause)
@@ -796,7 +799,7 @@ class StrengthTrainingActivity : AppCompatActivity() {
             currentPhase = st.phase
             phaseRound = st.roundIndex
             onEnter(st)
-            if (!running) return          // 收尾（总结弹窗）已接管
+            if (!running) return
         }
         paint(st)
         updateGuide()                     // 引导音（含倒数/休息最后几秒的提前起拍）
@@ -969,31 +972,39 @@ class StrengthTrainingActivity : AppCompatActivity() {
     }
 
     private fun confirmEndTraining() {
-        MaterialAlertDialogBuilder(this)
+        if (endConfirmation?.isShowing == true) return
+        endConfirmation = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.strength_quit_title)
             .setMessage(R.string.strength_quit_msg)
             .setNegativeButton(R.string.strength_quit_no, null)
-            .setPositiveButton(R.string.strength_quit_yes) { _, _ ->
-                if (running) finishTraining(early = true) else finish()
+            .setPositiveButton(R.string.strength_quit_yes) { dialog, _ ->
+                if (dialog != null && endConfirmation === dialog) finishTraining(early = true)
             }
+            .setOnDismissListener { if (endConfirmation === it) endConfirmation = null }
             .show()
     }
 
     private fun stopEverything() {
-        practice.stop(SystemClock.elapsedRealtime())
-        running = false
-        PracticeSyncer.requestSync(applicationContext)
+        if (running) {
+            running = false
+            practice.stop(SystemClock.elapsedRealtime())
+            PracticeSyncer.requestSync(applicationContext)
+        }
         pausedByBackground = false
         handler.removeCallbacks(ticker)
+        val dialog = endConfirmation
+        endConfirmation = null
+        dialog?.dismiss()
         stopGuide()
-        try { metronome.stop() } catch (_: Throwable) {}
         try { tone.stop() } catch (_: Throwable) {}
     }
 
     // ---------------- 结算 ----------------
 
     private fun finishTraining(early: Boolean = false) {
-        practice.stop(SystemClock.elapsedRealtime())
+        if (!running) return
+        stopEverything()
+        if (isFinishing || isDestroyed) return
         results.clear()
         plan.rounds.forEachIndexed { index, round ->
             if (practice.hasWork(index)) {
@@ -1003,7 +1014,6 @@ class StrengthTrainingActivity : AppCompatActivity() {
             }
         }
         val usedMs = practice.activeMs
-        stopEverything()
 
         val sb = StringBuilder()
         // 「共完成 N 次」只数**打满整轮**的：提前结束时那半截轮也进了 results，
@@ -1030,19 +1040,14 @@ class StrengthTrainingActivity : AppCompatActivity() {
             if (!r.full) sb.append(getString(R.string.strength_summary_short, mmss(r.playedSec)))
         }
 
-        if (isFinishing || isDestroyed) return
-        MaterialAlertDialogBuilder(this)
-            .setTitle(if (early) R.string.strength_end_title else R.string.strength_done_title)
-            .setMessage(sb.toString())
-            .setCancelable(false)
-            // 结束后留在本页回到设置界面（而不是直接退回首页），方便接着再来一组
-            .setPositiveButton(R.string.strength_done_btn) { _, _ -> returnToSetup() }
-            .show()
+        val title = getString(if (early) R.string.strength_end_title else R.string.strength_done_title)
+        b.trainingResult.text = "$title\n\n$sb"
+        b.trainingResult.visibility = View.VISIBLE
+        returnToSetup()
     }
 
     /** 训练收尾后：停在基本功页的设置界面，重置按钮与计时状态。 */
     private fun returnToSetup() {
-        if (isFinishing || isDestroyed) return
         b.runGroup.visibility = View.GONE
         b.setupGroup.visibility = View.VISIBLE
         b.btnStartTraining.visibility = View.VISIBLE
@@ -1051,6 +1056,7 @@ class StrengthTrainingActivity : AppCompatActivity() {
         b.runProgress.progress = 0
         rebuildRoundRows()
         renderConfigs()
+        b.setupGroup.scrollTo(0, 0)
     }
 
     // ---------------- 小工具 ----------------

@@ -11,8 +11,8 @@ android {
         applicationId = "com.vampuck.pipa_trainer"
         minSdk = 24
         targetSdk = 34
-        versionCode = 55
-        versionName = "1.29.2"
+        versionCode = 56
+        versionName = "1.29.3"
         vectorDrawables { useSupportLibrary = true }
     }
 

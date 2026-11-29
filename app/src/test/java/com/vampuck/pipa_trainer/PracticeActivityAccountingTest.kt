@@ -107,6 +107,19 @@ class FreePracticeAccountingTest {
         assertTrue(r.totalsAfterSave.all { it <= 30_000 })
     }
 
+    @Test fun `ending a paused countdown closes the saved segment without counting the pause`() {
+        val recording = Recording()
+        val session = FreePracticeSession(FreePracticeTimer(FreePracticeMode.COUNTDOWN, 30_000), recording.recorder)
+        session.start(1_000, WALL)
+        session.pause(8_250)
+        val saves = recording.totalsAfterSave.size
+        session.stop(70_000)
+        session.stop(99_000)
+        assertEquals(7_250L, recording.total())
+        assertEquals(saves, recording.totalsAfterSave.size)
+        assertNull(recording.recorder.sessionId)
+    }
+
     @Test fun `stopwatch preserves uncapped active time and repeated pause stop`() {
         val r = Recording()
         val s = FreePracticeSession(FreePracticeTimer(FreePracticeMode.STOPWATCH), r.recorder)
@@ -263,6 +276,25 @@ class StrengthPracticeAccountingTest {
         assertEquals(250L, r.total())
         assertEquals(250L, s.playedMs(0))
         assertEquals(5_250L, s.activeMs)
+    }
+
+    @Test fun `ending in the second round preserves full and partial results running or paused`() {
+        for (paused in listOf(false, true)) {
+            val recording = Recording()
+            val session = StrengthPracticeSession(plan(120, 60), recording.recorder)
+            session.start(1_000, WALL)
+            session.update(157_000)
+            if (paused) session.pause(157_250)
+            session.stop(if (paused) 350_000 else 157_250)
+            val saves = recording.totalsAfterSave.size
+            session.stop(400_000)
+            assertEquals(120_000L, session.playedMs(0))
+            assertEquals(1_250L, session.playedMs(1))
+            assertEquals(121_250L, recording.total())
+            assertEquals(156_250L, session.activeMs)
+            assertEquals(saves, recording.totalsAfterSave.size)
+            assertFalse(session.isRunning)
+        }
     }
 
     @Test fun `append and drop pending rounds settle current time before editing plan`() {
